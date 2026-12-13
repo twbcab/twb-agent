@@ -5,22 +5,33 @@ import os
 import pathlib
 import re
 import sys
+import unicodedata
 import urllib.parse
 import urllib.request
 
-FOOTER = ("\n\n📞 WhatsApp/Call: 9608366813\n🌐 https://twbcab.com\n"
-          "#TWBTravelPlanner #PatnaTaxi #BiharTourism #CabService")
+CONTACT = "\n\n📞 WhatsApp/Call: 9608366813\n🌐 https://twbcab.com"
 
-# (topic, backup caption used when AI writing is unavailable)
+# Website ke hisaab se jagah aur sewaen. Naya naam jodna ho to isi list mein likhiye.
 TOPICS = [
-    ("Patna to Nalanda taxi", "Itihaas ko kareeb se dekhiye 🏛️ Patna se Nalanda, AC cab driver ke saath."),
-    ("Patna to Rajgir trip", "Rajgir ki pahadiyan aur Vishwa Shanti Stupa ⛰️ Apna trip plan kijiye."),
-    ("Patna airport pickup and drop", "Subah ki flight ho ya raat ki ✈️ Airport cab pehle se book kijiye."),
-    ("Patna to Bodh Gaya", "Mahabodhi Mandir ke darshan 🙏 Parivaar ke saath aaram se chaliye."),
-    ("Patna to Vaishali", "Kahin paas ghoomne ka mann hai? 🚗 Patna se Vaishali chaliye."),
-    ("Wedding cars and guest transport", "Shaadi ke liye gaadi 💐 Pehle se baat kar lijiye."),
-    ("Tirth yatra by cab: Varanasi, Ayodhya, Deoghar", "Tirth yatra ka plan? 🛕 Tareekh bataiye, route hum banayenge."),
-    ("Tempo Traveller for groups", "Bada group, ek gaadi 🚐 Tempo Traveller ke liye sampark kijiye."),
+    "Nalanda", "Rajgir", "Pawapuri", "Bodh Gaya", "Gaya", "Patna", "Vaishali", "Sitamarhi", "Sasaram",
+    "Deoghar", "Ranchi", "Varanasi", "Ayodhya", "Prayagraj", "New Delhi", "Jaipur", "Haridwar", "Rishikesh",
+    "Char Dham Yatra", "Nepal Pashupatinath", "Patna Airport Taxi", "Gaya Airport Pickup",
+    "Patna Junction Railway Station Taxi", "Outstation Cab from Patna", "Local Sightseeing Cab",
+    "Tour Packages", "Wedding Car", "Tempo Traveller for Groups", "Trip Planner",
+    # Poore India ke mashhoor tourist places (custom holiday planning)
+    "Agra Taj Mahal", "Mathura Vrindavan", "Lucknow", "Shimla", "Manali", "Dharamshala", "Srinagar Kashmir",
+    "Leh Ladakh", "Amritsar Golden Temple", "Udaipur", "Jodhpur", "Jaisalmer", "Ajmer Pushkar", "Nainital",
+    "Mussoorie", "Goa", "Mumbai", "Shirdi", "Ajanta Ellora", "Dwarka", "Somnath", "Gir National Park",
+    "Ujjain Mahakaleshwar", "Khajuraho", "Kolkata", "Darjeeling", "Gangtok Sikkim", "Puri Jagannath",
+    "Konark Sun Temple", "Shillong", "Kaziranga", "Hyderabad", "Tirupati", "Mysuru", "Hampi", "Ooty",
+    "Munnar Kerala", "Alleppey Backwaters", "Kanyakumari", "Rameswaram", "Madurai", "Andaman",
+]
+
+SERVICES = [
+    "✈️ Patna airport pickup aur drop ke liye cab book kijiye.",
+    "🚉 Railway station pickup aur drop ke liye cab book kijiye.",
+    "🚗 Outstation aur local cab, driver ke saath.",
+    "🗺️ Apna trip plan banwaiye: route, gaadi aur din ke hisaab se.",
 ]
 
 ROOT = pathlib.Path(__file__).parent
@@ -36,22 +47,33 @@ def post_json(url, body, headers):
         return json.load(response)
 
 
-def write_caption(topic, backup):
+def hashtag(word):
+    return "#" + "".join(c for c in str(word) if unicodedata.category(c)[0] in "LMN")
+
+
+def write_content(topic):
+    content = {"title": f"{topic} Cab Booking | TWB Travel Planner",
+               "description": f"{topic} ke liye cab aur travel planning. Apni tareekh aur yatriyon ki sankhya bataiye.",
+               "hashtags": [topic, "PatnaTaxi", "CabBooking"]}
     key = os.getenv("GEMINI_API_KEY")
     if not key:
-        return backup
-    prompt = (f"Write a fresh Hinglish (Roman script) social media caption for TWB Travel Planner, "
-              f"a Patna taxi and tour service. Topic: {topic}. Date: {TODAY}. 2-3 short lines with 1-2 emojis. "
-              "Do not mention prices, discounts, ratings, guarantees, phone numbers, links or hashtags. "
-              "Do not invent facts. Return only the caption.")
+        return content
+    prompt = (f"You write social posts for TWB Travel Planner, a Patna cab, tour and trip planning service. "
+              f"Topic: {topic}. Date: {TODAY}. Return JSON with keys title (under 70 characters), "
+              "description (2-3 short Hinglish lines in Roman script with 1-2 emojis) and hashtags "
+              "(array of 4 relevant hashtags). We book cabs only, not flight or train tickets. "
+              "No prices, discounts, ratings, guarantees, phone numbers or links. Do not invent facts.")
     model = os.getenv("GEMINI_MODEL") or "gemini-flash-latest"
     try:
         data = post_json(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                         {"contents": [{"parts": [{"text": prompt}]}]}, {"x-goog-api-key": key})
-        return data["candidates"][0]["content"]["parts"][0]["text"].strip() or backup
+                         {"contents": [{"parts": [{"text": prompt}]}],
+                          "generationConfig": {"responseMimeType": "application/json"}},
+                         {"x-goog-api-key": key})
+        result = json.loads(data["candidates"][0]["content"]["parts"][0]["text"])
+        content.update({k: result[k] for k in content if result.get(k)})
     except Exception as error:
-        print("AI caption failed, using backup:", error)
-        return backup
+        print("AI content failed, using backup:", error)
+    return content
 
 
 def pick_media(folder, extensions):
@@ -66,13 +88,17 @@ def pick_media(folder, extensions):
     return f"https://cdn.jsdelivr.net/gh/{repo}@{sha}/{path}", chosen.stem
 
 
-def topic_and_caption(name):
-    # file ka naam hi topic hai; camera jaise naam (IMG_1234) par taiyar list chalegi
+def make_post(name):
+    # file ka naam hi topic hai; camera jaise naam (IMG_1234) par upar wali list chalegi
     if not name or re.match(r"(?i)(img|dsc|vid|pxl|mov|whatsapp|screenshot|[0-9])", name):
-        topic, backup = TOPICS[TODAY.toordinal() % len(TOPICS)]
-    else:
-        topic, backup = name, f"{name} 🚖 Yahan ghoomne ka plan hai? TWB Travel Planner se baat kijiye."
-    return topic, write_caption(topic, backup) + FOOTER
+        name = TOPICS[TODAY.toordinal() % len(TOPICS)]
+    content = write_content(name)
+    # Instagram ek post mein 5 se zyada hashtag nahi leta
+    tags = list(dict.fromkeys(["#TWBTravelPlanner"] + [hashtag(t) for t in content["hashtags"]]))
+    tags = [t for t in tags if len(t) > 1][:5]
+    text = (f"{content['title']}\n\n{content['description']}\n{SERVICES[TODAY.toordinal() % len(SERVICES)]}"
+            f"{CONTACT}\n{' '.join(tags)}")
+    return content["title"][:100], text
 
 
 def buffer(query, variables=None):
@@ -86,8 +112,8 @@ def buffer(query, variables=None):
 def main():
     photo, photo_name = pick_media("photos", {".jpg", ".jpeg", ".png"})
     video, video_name = pick_media("videos", {".mp4"})
-    topic, text = topic_and_caption(photo_name)
-    video_topic, video_text = topic_and_caption(video_name) if video else (topic, text)
+    title, text = make_post(photo_name)
+    video_title, video_text = make_post(video_name) if video else (title, text)
     print(text, "\nPhoto:", photo, "\nVideo:", video)
     if DRY_RUN:
         return
@@ -103,7 +129,7 @@ def main():
                 media, kind, meta = photo, "image", {"instagram": {"type": "post", "shouldShareToFeed": True}}
             elif service == "youtube":
                 media, kind = video, "video"
-                meta = {"youtube": {"title": f"{video_topic} | TWB Travel Planner"[:100], "categoryId": "19"}}
+                meta = {"youtube": {"title": video_title, "categoryId": "19"}}
             else:
                 continue
             if not media:
