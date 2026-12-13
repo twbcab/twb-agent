@@ -1,0 +1,22 @@
+name: TWB daily post
+
+on:
+  schedule:
+    - cron: "30 13 * * *"   # roz 7:00 PM IST
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Sirf preview, post mat karo"
+        type: boolean
+        default: true
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 agent.py
+        env:
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          DRY_RUN: ${{ inputs.dry_run }}
