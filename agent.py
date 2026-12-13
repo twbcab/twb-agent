@@ -3,6 +3,7 @@ import datetime
 import json
 import os
 import pathlib
+import re
 import sys
 import urllib.parse
 import urllib.request
@@ -54,13 +55,24 @@ def write_caption(topic, backup):
 
 
 def pick_media(folder, extensions):
-    directory = ROOT / folder
-    files = sorted(f for f in directory.glob("*") if f.suffix.lower() in extensions)
+    # folder ke andar ya repository mein seedhe daali gayi files, dono chalti hain
+    files = sorted(f for directory in (ROOT / folder, ROOT) for f in directory.glob("*")
+                   if f.suffix.lower() in extensions)
     if not files:
-        return None
+        return None, None
     chosen = files[TODAY.toordinal() % len(files)]
     repo, sha = os.getenv("GITHUB_REPOSITORY"), os.getenv("GITHUB_SHA")
-    return f"https://cdn.jsdelivr.net/gh/{repo}@{sha}/{folder}/{urllib.parse.quote(chosen.name)}"
+    path = urllib.parse.quote(chosen.relative_to(ROOT).as_posix())
+    return f"https://cdn.jsdelivr.net/gh/{repo}@{sha}/{path}", chosen.stem
+
+
+def topic_and_caption(name):
+    # file ka naam hi topic hai; camera jaise naam (IMG_1234) par taiyar list chalegi
+    if not name or re.match(r"(?i)(img|dsc|vid|pxl|mov|whatsapp|screenshot|[0-9])", name):
+        topic, backup = TOPICS[TODAY.toordinal() % len(TOPICS)]
+    else:
+        topic, backup = name, f"{name} 🚖 Yahan ghoomne ka plan hai? TWB Travel Planner se baat kijiye."
+    return topic, write_caption(topic, backup) + FOOTER
 
 
 def buffer(query, variables=None):
@@ -72,10 +84,10 @@ def buffer(query, variables=None):
 
 
 def main():
-    topic, backup = TOPICS[TODAY.toordinal() % len(TOPICS)]
-    text = write_caption(topic, backup) + FOOTER
-    photo = pick_media("photos", {".jpg", ".jpeg", ".png"})
-    video = pick_media("videos", {".mp4"})
+    photo, photo_name = pick_media("photos", {".jpg", ".jpeg", ".png"})
+    video, video_name = pick_media("videos", {".mp4"})
+    topic, text = topic_and_caption(photo_name)
+    video_topic, video_text = topic_and_caption(video_name) if video else (topic, text)
     print(text, "\nPhoto:", photo, "\nVideo:", video)
     if DRY_RUN:
         return
@@ -91,13 +103,14 @@ def main():
                 media, kind, meta = photo, "image", {"instagram": {"type": "post", "shouldShareToFeed": True}}
             elif service == "youtube":
                 media, kind = video, "video"
-                meta = {"youtube": {"title": f"{topic} | TWB Travel Planner"[:100], "categoryId": "19"}}
+                meta = {"youtube": {"title": f"{video_topic} | TWB Travel Planner"[:100], "categoryId": "19"}}
             else:
                 continue
             if not media:
                 print(service, "skipped: folder mein media nahi hai")
                 continue
-            payload = {"channelId": channel["id"], "text": text, "schedulingType": "automatic",
+            payload = {"channelId": channel["id"], "text": video_text if service == "youtube" else text,
+                       "schedulingType": "automatic",
                        "mode": "shareNow", "assets": [{kind: {"url": media}}], "metadata": meta}
             try:
                 result = buffer(
